@@ -120,9 +120,11 @@
 
 | 内容 | 位置 |
 | --- | --- |
-| 业务数据库 | 程序根目录下的 `pos-data.sqlite`（开发运行时为项目根目录；打包后为 exe 所在目录） |
+| 业务数据库 | 程序根目录下的 `pos-data.sqlite`（开发运行时为项目根目录，安装版为安装目录，免安装版为解压目录） |
 | 菜品图片 | Electron `userData/images/` 目录 |
-| 旧版数据库迁移 | 若程序根目录没有数据库而 `userData/pos-data.sqlite` 存在，启动时自动复制过来 |
+| 旧版数据库迁移 | 若程序根目录没有数据库而 `userData/pos-data.sqlite` 存在（旧版本曾把数据库放在用户数据目录），启动时自动复制回来 |
+
+> 业务数据库始终跟程序放在一起，方便整个目录拷走备份。安装版由安装程序显式保留它：升级与卸载只清理程序文件，`pos-data.sqlite` 会留在安装目录里（见 [build/installer.nsh](build/installer.nsh) 的 `customRemoveFiles` 宏）。
 
 数据库中包含以下表：`settings`、`users`、`roles`、`expenses`、`categories`、`dishes`、`areas`、`tables`、`orders`、`order_items`、`order_submissions`、`order_submission_items`。
 
@@ -147,10 +149,14 @@
 │  ├─ main.cjs              # 主进程：窗口、IPC、数据库与打印
 │  ├─ preload.cjs           # contextBridge 暴露 window.posApi
 │  ├─ db.cjs                # sql.js 建表 / 读取 / 整库写入 / 旧库字段升级
+│  ├─ install-mode.cjs      # 判断 dev / 安装版 / 免安装版
+│  ├─ updater.cjs           # 自动更新：检查 / 下载 / 安装（两种形态分流）
+│  ├─ portable-update.cjs   # 免安装版：拉 metadata、下载校验、拉起更新助手
+│  ├─ portable-update.ps1   # 免安装版替换脚本：备份、解压覆盖、回退、重启
 │  └─ image-protocol.cjs    # pos-img:// 菜品图片协议
 ├─ src/
-│  ├─ main.js               # 入口：initStore + 挂载 Vue
-│  ├─ App.vue               # 应用外壳：侧边栏、登录态、修改密码
+│  ├─ main.js               # 入口：initStore + initUpdater + 挂载 Vue
+│  ├─ App.vue               # 应用外壳：侧边栏、登录态、修改密码、更新提示条
 │  ├─ router.js             # Hash 路由与登录 / 菜单权限守卫
 │  ├─ store.js              # 全部业务数据、操作方法与自动保存
 │  ├─ styles.css            # 全局样式
@@ -159,11 +165,17 @@
 │  │  ├─ auth.js            # PBKDF2 密码哈希与校验
 │  │  ├─ nav.js             # 导航菜单定义与排序
 │  │  ├─ receipt.js         # 58/80mm 小票 HTML 与打印
+│  │  ├─ updater.js         # 渲染进程更新状态与操作封装
 │  │  └─ utils.js           # 金额、日期、营业日等工具函数
 │  └─ views/                # 各功能页面（共 10 个视图）
+├─ .github/workflows/build.yml  # GitHub Actions：Windows 打包与发布
+├─ build/installer.nsh      # NSIS 自定义脚本：卸载/升级保留 pos-data.sqlite
+├─ scripts/after-build.cjs  # 打包后生成免安装版更新元数据 portable.json
+├─ electron-builder.yml     # 打包配置（NSIS 安装包 + zip 便携版 + GitHub 更新源）
 ├─ index.html               # 渲染进程入口 HTML
 ├─ vite.config.js           # Vite 配置（127.0.0.1:5173）
 ├─ package.json
+├─ release/                 # 打包产物（已 git 忽略）
 └─ dist/                    # 构建产物（已 git 忽略）
 ```
 
@@ -205,7 +217,64 @@ npm start
 
 等价于 `npm run build && electron .`，Electron 加载 `dist/index.html`。
 
-> 仓库内没有 electron-builder / electron-forge 等打包配置，如需生成安装包或免安装可执行文件，需要自行补充打包工具。主进程已按「打包后数据库放在 exe 同级目录」的逻辑处理（`app.isPackaged` 判断），打包时需一并携带 `node_modules`、`dist` 与 `electron` 目录。
+### 打包 Windows 安装包与便携版
+
+```powershell
+npm run dist:win
+```
+
+等价于 `npm run build && electron-builder --win --publish never`，产物输出到 `release/`：
+
+| 文件 | 说明 |
+| --- | --- |
+| `dc-pos-<版本>-win-x64.exe` | NSIS 安装包（可选安装目录、创建桌面与开始菜单快捷方式） |
+| `dc-pos-<版本>-win-x64.zip` | 免安装便携版（解压即用） |
+| `dc-pos-<版本>-win-x64.exe.blockmap` | 增量更新差分文件 |
+| `latest.yml` | 安装版自动更新元数据（必须与安装包一起发布） |
+| `portable.json` | 免安装版更新元数据（版本、zip 文件名、大小、sha512），由 `scripts/after-build.cjs` 自动生成 |
+
+打包配置见 [electron-builder.yml](electron-builder.yml)：`files` 只带入 `dist`、`electron` 与生产依赖（`sql.js` 的 wasm 通过 `asarUnpack` 放在 asar 外），`win.target` 同时产出 `nsis` 与 `zip`。
+
+安装包采用按用户安装（`perMachine: false`，默认装到 `%LOCALAPPDATA%\Programs\dc-pos`），无需管理员权限，安装目录里的 `pos-data.sqlite` 才有写权限。便携版请解压到用户可写目录（不要放在 `Program Files` 下），数据同样保存在同目录的 `pos-data.sqlite`。
+
+### 自动更新
+
+更新源为 `electron-builder.yml` 中 `publish` 指向的 GitHub Releases（`luoyuanbin16/dc_pos`），启动 8 秒后自动检查一次，也可在「系统设置 → 软件更新」手动检查。两种安装形态的更新方式不同：
+
+**安装版**（[electron/updater.cjs](electron/updater.cjs) + `electron-updater`）
+
+- 检测到新版本后点「下载更新」，下载完成点「立即重启安装」，由 NSIS 安装包静默升级。
+- 升级过程只替换程序文件；`pos-data.sqlite` 由安装脚本显式保留在安装目录（[build/installer.nsh](build/installer.nsh)），卸载时同样只删程序文件、保留数据库。
+
+**免安装 zip 版**（[electron/portable-update.cjs](electron/portable-update.cjs) + [electron/portable-update.ps1](electron/portable-update.ps1)）
+
+1. 读取 `portable.json` 比对版本号，发现新版本后下载 zip，边下边算 sha512。
+2. 校验包大小与 sha512，任一不符立即删除下载文件并报错，不会进入安装流程。
+3. 点「立即重启并更新」后，主程序退出前拉起独立的 PowerShell 助手（[portable-update.ps1](electron/portable-update.ps1)），助手流程为：
+   - 轮询等待主程序进程退出；
+   - 把当前程序目录整体重命名为 `dc-pos.backup-<时间戳>`；
+   - 用 `System.IO.Compression.ZipFile` 解压新包到原程序目录；
+   - 从备份目录把 `pos-data.sqlite`（及其 `.tmp`）复制回新目录，其余用户数据不在替换范围内；
+   - 启动新版本并观察是否存活；若解压失败、新版本启动即退出，则删除新目录、把备份改回原名并重新启动旧版本，完成回退。
+   - 成功启动 12 秒后删除备份目录与下载包，日志写在 `%TEMP%\dc-pos-update\update.log`。
+- 若程序目录所在位置不可写（例如解压到 `Program Files`），助手会在移动目录前失败并直接重启旧版本。
+
+> 把 `DC_POS_UPDATE_BASE` 环境变量指向内网镜像地址，可改从镜像读取 `portable.json` 与 zip（默认值为 GitHub 的 `releases/latest/download`）。
+
+更新仅在打包版本中生效，`npm run dev` 与 `npm start` 会提示「当前环境不支持自动更新」。
+
+### GitHub Actions 自动构建
+
+[.github/workflows/build.yml](.github/workflows/build.yml)：推送到 `master`（或 `main`）以及手动触发时，在 `windows-latest` 上执行 `npm ci → npm run build → electron-builder --win`，并把安装包、便携 zip、blockmap、`latest.yml` 与 `portable.json` 作为 workflow 产物上传；当推送 `v*` 标签（如 `v1.0.1`）时，还会自动创建 GitHub Release 并附上这些文件，客户端据此完成自动更新。
+
+发布新版本的流程（仓库当前默认分支为 `main`）：
+
+```powershell
+npm version patch   # 或 minor / major，更新 package.json 版本号
+git push origin main --follow-tags
+```
+
+推送普通提交只会产出 workflow 产物（不发布 Release、不影响客户端更新）；只有推送 `v*` 标签才会生成 Release 并触发客户端自动更新。
 
 ## 初始账号与种子数据
 
@@ -232,6 +301,7 @@ npm start
 
 - 备份：关闭应用后复制 `pos-data.sqlite` 即可；菜品图片需同时备份 `userData/images/`（Windows 下通常位于 `%APPDATA%\dc-pos\images`）。
 - 恢复：将备份文件放回程序根目录后启动应用。
+- 卸载：安装版卸载只删除程序文件，安装目录里的 `pos-data.sqlite` 会被保留，重装后可继续使用；不想要数据时手动删除该文件。
 - 升级兼容：`electron/db.cjs` 会在启动时自动为旧数据库补充 `tables` 预订字段、`dishes.image`、`orders.submitted_at`、`order_items.submitted_qty` / `comp_qty`、`orders.comp_amount`、`order_submissions.kind` 等列。
 - 注意：每次保存都会重写整库并覆盖文件，请勿在应用运行期间手动编辑数据库文件。
 

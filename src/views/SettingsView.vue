@@ -5,6 +5,14 @@ import { db } from '../store'
 import { businessDateKey } from '../lib/utils'
 import { orderedNavItems } from '../lib/nav'
 import { buildTicketHtml, printTicketHtml, receiptPrintOptions } from '../lib/receipt'
+import {
+  checkUpdate,
+  downloadUpdate,
+  installUpdate,
+  openReleasePage,
+  update,
+  updateStatusText
+} from '../lib/updater'
 
 const printers = ref([])
 const printerMessage = ref('')
@@ -16,6 +24,13 @@ const currentBusinessDate = computed(() =>
 )
 
 const navItems = computed(() => orderedNavItems(db.settings.navOrder))
+
+const updateBusy = computed(
+  () => update.status === 'checking' || update.status === 'downloading'
+)
+const updateTitle = computed(() =>
+  update.version ? `${updateStatusText[update.status] || update.status} v${update.version}` : updateStatusText[update.status] || update.status
+)
 
 function moveNav(index, delta) {
   const list = navItems.value.slice()
@@ -180,6 +195,65 @@ async function testPrint() {
         </div>
         <p v-if="printerMessage" class="muted settings-tip">{{ printerMessage }}</p>
         <p v-if="testMessage" class="settings-tip">{{ testMessage }}</p>
+      </section>
+
+      <section v-if="update.available" class="panel settings-panel span-2">
+        <div class="panel-title">软件更新</div>
+        <div class="form-grid">
+          <div class="field">
+            <span>当前版本</span>
+            <div class="settings-value">v{{ update.currentVersion || '未知' }}</div>
+          </div>
+          <div class="field">
+            <span>更新状态</span>
+            <div class="settings-value">{{ updateTitle }}</div>
+          </div>
+          <div v-if="update.message" class="field span-2">
+            <span>说明</span>
+            <div class="settings-value">{{ update.message }}</div>
+          </div>
+          <div v-if="update.status === 'downloading'" class="field span-2">
+            <span>下载进度</span>
+            <div class="update-progress">
+              <div class="update-progress-bar" :style="{ width: `${update.percent}%` }"></div>
+              <span class="update-progress-text">{{ update.percent }}%</span>
+            </div>
+          </div>
+        </div>
+        <div class="update-actions">
+          <button class="btn" type="button" :disabled="updateBusy" @click="checkUpdate">
+            {{ update.status === 'checking' ? '检查中…' : '检查更新' }}
+          </button>
+          <button
+            v-if="update.status === 'available'"
+            class="btn primary"
+            type="button"
+            @click="downloadUpdate"
+          >
+            下载更新
+          </button>
+          <button
+            v-if="update.status === 'downloaded'"
+            class="btn primary"
+            type="button"
+            @click="installUpdate"
+          >
+            {{ update.mode === 'portable' ? '立即重启并更新' : '立即重启安装' }}
+          </button>
+          <button
+            v-if="update.status === 'available' || update.status === 'error'"
+            class="btn"
+            type="button"
+            @click="openReleasePage"
+          >
+            打开发布页
+          </button>
+        </div>
+        <p class="settings-tip">
+          安装版由安装程序静默升级，升级与卸载都只清理程序文件，安装目录里的 pos-data.sqlite 会被保留；免安装
+          zip 版会校验下载包大小与哈希，再由更新助手在主程序退出后替换程序文件，失败自动回退到旧版本，同目录的
+          pos-data.sqlite 不在替换范围内。
+        </p>
       </section>
 
       <section class="panel settings-panel span-2">

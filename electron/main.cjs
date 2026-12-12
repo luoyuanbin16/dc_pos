@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { openDatabase, loadData, saveData, closeDatabase, getDatabasePath } = require('./db.cjs')
 const { IMAGE_MIME, registerImageProtocol } = require('./image-protocol.cjs')
+const updater = require('./updater.cjs')
 
 const isDev = process.argv.includes('--dev')
 
@@ -15,19 +16,19 @@ function programDir() {
   return app.isPackaged ? path.dirname(app.getPath('exe')) : app.getAppPath()
 }
 
-// SQLite 数据文件放在程序根目录，旧版本位于 userData 的数据库会自动复制过来
+// SQLite 数据文件放在程序根目录（安装版由安装程序保留，卸载不删除）；
+// 曾放在 userData 的旧版数据库会自动复制回来。
 function resolveDbPath() {
   const target = path.join(programDir(), 'pos-data.sqlite')
-  if (!fs.existsSync(target)) {
-    const legacy = path.join(app.getPath('userData'), 'pos-data.sqlite')
-    if (fs.existsSync(legacy)) {
-      try {
-        fs.copyFileSync(legacy, target)
-        console.log('[sqlite] migrated database from', legacy)
-      } catch (err) {
-        console.error('[sqlite] migrate database failed', err)
-      }
-    }
+  if (fs.existsSync(target)) return target
+  const legacy = path.join(app.getPath('userData'), 'pos-data.sqlite')
+  if (!fs.existsSync(legacy)) return target
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(legacy, target)
+    console.log('[sqlite] migrated database from', legacy)
+  } catch (err) {
+    console.error('[sqlite] migrate database failed', err)
   }
   return target
 }
@@ -179,6 +180,7 @@ app.whenReady().then(async () => {
 
   registerIpc()
   registerImageProtocol(app.getPath('userData'))
+  updater.register()
   createWindow()
 
   app.on('activate', () => {

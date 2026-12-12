@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { auth, db, logout, roleLabel, ui, updateUser, visibleNavItems } from './store'
+import { auth, db, logout, roleCanAccess, roleLabel, ui, updateUser, visibleNavItems } from './store'
 import { verifyPassword } from './lib/auth'
 import { fmtTime } from './lib/utils'
+import { update } from './lib/updater'
 import Icon from './components/Icon.vue'
 import AppModal from './components/AppModal.vue'
 
@@ -16,6 +17,19 @@ const passwordOpen = ref(false)
 const passwordForm = reactive({ oldPassword: '', password: '', confirm: '' })
 const passwordError = ref('')
 const passwordSaving = ref(false)
+
+const updateBannerClosed = ref(false)
+const updateBannerVisible = computed(
+  () =>
+    !updateBannerClosed.value &&
+    !isLogin.value &&
+    (update.status === 'available' || update.status === 'downloaded') &&
+    roleCanAccess(auth.user?.role, 'settings')
+)
+
+function goSettings() {
+  router.push('/settings')
+}
 
 function openPassword() {
   Object.assign(passwordForm, { oldPassword: '', password: '', confirm: '' })
@@ -96,6 +110,15 @@ function logoutUser() {
   <router-view v-if="isLogin" />
 
   <div v-else-if="ui.ready && auth.user" class="app-shell">
+    <div v-if="updateBannerVisible" class="update-banner">
+      <span class="update-banner-text">
+        {{ update.status === 'downloaded' ? '新版本已下载' : '发现新版本' }}
+        <b>v{{ update.version }}</b>
+      </span>
+      <button class="mini-btn" type="button" @click="goSettings">去更新</button>
+      <button class="mini-btn" type="button" @click="updateBannerClosed = true">稍后</button>
+    </div>
+
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">{{ db.settings.storeName.slice(0, 1) }}</div>

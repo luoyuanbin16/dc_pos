@@ -1,0 +1,49 @@
+appId: com.dcpos.desktop
+productName: dc-pos
+copyright: Copyright © 2026 dc-pos
+
+# 自动更新来源：GitHub Releases（安装包与 latest.yml 由 CI 发布到该仓库）
+publish:
+  provider: github
+  owner: luoyuanbin16
+  repo: dc_pos
+
+directories:
+  output: release
+  buildResources: build
+
+# 打完 zip 后生成便携版更新元数据 portable.json
+afterAllArtifactBuild: scripts/after-build.cjs
+
+# 只打包运行期需要的文件；生产依赖（sql.js）由 electron-builder 自动带入
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - '!**/*.map'
+
+# sql.js 运行期需要读取 wasm 文件，放在 asar 外更稳妥
+asarUnpack:
+  - node_modules/sql.js/dist/*.wasm
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  artifactName: ${name}-${version}-win-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 门店点餐系统
+  deleteAppDataOnUninstall: false
+  # 卸载与升级时保留安装目录里的 pos-data.sqlite
+  include: build/installer.nsh
