@@ -1,6 +1,6 @@
 {
   "name": "dc-pos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "离线门店点餐系统（Electron + Vue 3）",
   "main": "electron/main.cjs",
