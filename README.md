@@ -265,16 +265,16 @@ npm run dist:win
 
 ### GitHub Actions 自动构建
 
-[.github/workflows/build.yml](.github/workflows/build.yml)：推送到 `master`（或 `main`）以及手动触发时，在 `windows-latest` 上执行 `npm ci → npm run build → electron-builder --win`，并把安装包、便携 zip、blockmap、`latest.yml` 与 `portable.json` 作为 workflow 产物上传；当推送 `v*` 标签（如 `v1.0.1`）时，还会自动创建 GitHub Release 并附上这些文件，客户端据此完成自动更新。
+[.github/workflows/build.yml](.github/workflows/build.yml)：**只有推送 `v*` 标签（如 `v1.0.1`）或在 Actions 页面手动触发时才会执行**，推送到 `main` 等分支不再触发。构建在 `windows-latest` 上执行 `npm ci → npm run build → electron-builder --win`，把安装包、便携 zip、blockmap、`latest.yml` 与 `portable.json` 作为 workflow 产物上传，并自动创建（或更新）对应的 GitHub Release，客户端据此完成自动更新。
 
 发布新版本的流程（仓库当前默认分支为 `main`）：
 
 ```powershell
-npm version patch   # 或 minor / major，更新 package.json 版本号
+npm version patch   # 或 minor / major，更新 package.json 版本号并打 v* 标签
 git push origin main --follow-tags
 ```
 
-推送普通提交只会产出 workflow 产物（不发布 Release、不影响客户端更新）；只有推送 `v*` 标签才会生成 Release 并触发客户端自动更新。
+普通提交只推送 `main` 不会触发任何构建；需要发布时打 `v*` 标签推送即可。
 
 ## 初始账号与种子数据
 
