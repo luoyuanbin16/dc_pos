@@ -1,0 +1,24 @@
+{
+  "name": "dc-pos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "离线门店点餐系统（Electron + Vue 3）",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k -n VITE,APP -c cyan,green \"vite\" \"wait-on tcp:127.0.0.1:5173 && electron . --dev\"",
+    "build": "vite build",
+    "start": "npm run build && electron ."
+  },
+  "dependencies": {
+    "sql.js": "^1.17.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "concurrently": "^9.1.2",
+    "electron": "^33.3.1",
+    "vite": "^6.0.7",
+    "wait-on": "^8.0.2"
+  }
+}
